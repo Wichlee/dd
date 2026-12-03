@@ -337,6 +337,7 @@ const Charts = (() => {
     ];
     const top = 70, gap = 14, ch = Math.min(92, (innerH - top - 60 - gap * 3) / 4);
     let on = false;
+    let pulseGen = 0;   // guards the button-pulse: bumped on every toggle-ON
     const rowG = g.selectAll("g.page").data(pages).enter().append("g").attr("class", "page")
       .attr("transform", (d, i) => `translate(0,${top + i * (ch + gap)})`);
     const rects = rowG.append("rect").attr("width", innerW).attr("height", ch).attr("rx", 10)
@@ -368,10 +369,27 @@ const Charts = (() => {
         .text(d => d.keep ? "kept ✓" : d.intended ? "removed (intended)" : "removed — voices lost");
       btnT.text(on ? "Filter: ON  (click to undo)" : "Turn the filter ON");
       btnR.attr("fill", on ? "rgba(255,209,102,0.2)" : "rgba(255,255,255,0.1)");
+      if (on) { pulseGen++; btnR.interrupt("pulse").attr("stroke-opacity", 1); }   // stop the nudge
+      else pulse();                                               // resume it
       verdict.text(on ? "A community's own voice is erased." : "");
     }
     btn.on("click", () => { on = !on; apply(true); });
     apply(false);
+
+    /* gentle nudge: the button's outline "breathes" until the filter is
+       turned on. A generation counter guarantees stray queued transitions
+       can never restart the pulse after the filter is switched on. */
+    function pulse() {
+      const gen = ++pulseGen;
+      (function breathe() {
+        if (on || gen !== pulseGen) return;
+        btnR.transition("pulse").duration(900).ease(d3.easeSinInOut)
+          .attr("stroke-opacity", 0.35)
+          .transition("pulse").duration(900).ease(d3.easeSinInOut)
+          .attr("stroke-opacity", 1)
+          .on("end", breathe);
+      })();
+    }
     g.append("text").attr("class", "c-src").attr("x", 0).attr("y", innerH + 20).text("Example pages are illustrative.");
     source(g, innerH, "Bender et al. 2021, §4.1 (C4 corpus)");
     return { step() { /* no autoplay — the filter only turns on via the button */ } };
