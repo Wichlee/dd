@@ -235,17 +235,180 @@ const Charts = (() => {
     });
   }
 
+  /* ---------- Chart: Real-world harms flip-card carousel (§6, @Robin) ----------
+     Interactive carousel of three flip-cards. Each card front shows the case
+     headline and a large index; clicking flips it for the story underneath.
+     Arrow controls page through the three cases. Screen-reader label on the
+     wrapper keeps the state readable without the pointer.
+     State lives entirely inside the chart closure; the chart is built once and
+     survives the 14 ⇄ 15 chapter switch (same render), so step() is idempotent
+     and never resets the user's place. */
   function caseCardsChart(sel) {
-    return cardsChart(sel, {
-      title: "When fluent text goes wrong",
-      sub: "Three ways form without meaning can hurt real people",
-      source: "Bender et al. 2021, §6",
-      items: [
-        { big: "1", color: C.red, label: "Wrongful arrest", body: "A Palestinian man's Arabic “good morning” was machine-translated as “hurt them” (English) and “attack them” (Hebrew). He was arrested." },
-        { big: "2", color: C.orange, label: "Bot propaganda", body: "Fluent, plausible text at scale makes fake accounts and extremist recruitment cheap to produce." },
-        { big: "3", color: C.gold, label: "Privacy leaks", body: "Very large models model their training data so closely that they can be prompted to output specific information from it." },
-      ],
+    const { g, innerW, innerH } = svgRoot(sel);
+    header(g, "When fluent text goes wrong",
+      "Three ways form without meaning can hurt real people — tap a card to flip it");
+
+    const compact = innerW < 560;
+
+    const cases = [
+      {
+        idx: "1", color: C.red, label: "Wrongful arrest",
+        front: "“Good morning” → arrest",
+        back: "A Palestinian man's Arabic “good morning” was machine-translated as “hurt them” (English) and “attack them” (Hebrew). Fluent and confident — and flat wrong.",
+      },
+      {
+        idx: "2", color: C.orange, label: "Bot propaganda",
+        front: "Cheap crowds on demand",
+        back: "Fluent, plausible text at scale makes fake accounts and extremist recruitment cheap to produce — a lone reader is made to feel surrounded by kindred spirits.",
+      },
+      {
+        idx: "3", color: C.gold, label: "Privacy leaks",
+        front: "The model remembers",
+        back: "Very large models model their training data so closely that they can be prompted to output specific information from it — including personal details.",
+      },
+    ];
+
+    // One-card pager: the stage is never wide enough for three cards side by
+    // side, so the centred card is the only visible one — arrows + dots page
+    // through the cases, clicking the card flips it.
+    const cardH = Math.max(200, Math.min(compact ? 420 : 440, innerH - 80));
+    const cardW = Math.max(200, Math.min(380, innerW - 60));
+    const originX = innerW / 2;
+    const originY = innerH * 0.48 - cardH / 2;
+
+    let active = 0;           // which card is shown
+    let flipped = new Set();  // which cards are face-up (show back)
+
+    /* ---- build one card. Position and size live on `card`; the actual flip
+       is a horizontal collapse on `flipG`, so the two never fight. ---- */
+    function buildCard(d, i) {
+      const card = g.append("g").attr("class", "flip-card")
+        .attr("cursor", "pointer")
+        .style("cursor", "pointer")
+        .attr("aria-label", d.label + " card");
+      const flipG = card.append("g").attr("transform", `translate(0,0) scale(1,1)`);
+
+      function face(front) {
+        const f = flipG.append("g").attr("class", front ? "face-front" : "face-back");
+        const x = -cardW / 2, y = 0;
+        f.append("rect").attr("x", x).attr("y", y).attr("width", cardW).attr("height", cardH)
+          .attr("rx", 16)
+          .attr("fill", front ? "rgba(255,255,255,0.05)" : C.dark)
+          .attr("stroke", d.color).attr("stroke-width", front ? 1.5 : 2.5);
+        if (!front) {
+          f.append("rect").attr("x", x).attr("y", y)
+            .attr("width", cardW).attr("height", 6).attr("rx", 3).attr("fill", d.color).attr("opacity", 0.9);
+        }
+        const tx = x + 22;
+        if (front) {
+          f.append("text").attr("class", "c-huge").attr("x", tx).attr("y", 64)
+            .attr("fill", d.color).style("font-size", compact ? 34 : 46).text(d.idx);
+          f.append("text").attr("class", "c-head").attr("x", tx).attr("y", 108)
+            .attr("fill", C.ink).style("font-size", compact ? 16 : 18).text(d.front);
+          f.append("text").attr("class", "c-src").attr("x", cardW / 2 - 16).attr("y", cardH - 18)
+            .attr("text-anchor", "end").attr("fill", C.grey).text("tap to flip ⟳");
+        } else {
+          f.append("text").attr("class", "stage-label").attr("x", tx).attr("y", 42).attr("fill", d.color).text(d.label);
+          const lines = f.append("text").attr("class", "c-label").attr("fill", C.ink).text(d.back);
+          // tighter leading + earlier start on small cards so the story never
+          // runs past the card edge
+          wrap(lines, tx, compact ? 66 : 82, Math.floor((cardW - 44) / 6.4), compact ? 14 : 18);
+        }
+        return f;
+      }
+
+      const frontG = face(true);
+      const backG = face(false);
+      backG.attr("opacity", 0);
+
+      // horizontal-collapse flip: scaleX 1→0, swap faces, 0→1
+      function flip() {
+        flipG.interrupt();
+        flipG.transition().duration(180).ease(d3.easeCubicIn).attr("transform", "scale(0.02,1)")
+          .on("end", () => {
+            expose();
+            flipG.transition().duration(180).ease(d3.easeCubicOut).attr("transform", "scale(1,1)");
+          });
+        card.attr("aria-label", d.label + (flipped.has(i) ? ", story shown" : ", tap to reveal"));
+      }
+
+      card.on("click", () => {
+        if (active !== i) { centre(i); return; }
+        if (flipped.has(i)) flipped.delete(i); else flipped.add(i);
+        flip();
+      });
+
+      // make sure the visible face matches the flipped state for THIS card
+      function expose() {
+        const showBack = flipped.has(i);
+        frontG.attr("opacity", showBack ? 0 : 1);
+        backG.attr("opacity", showBack ? 1 : 0);
+        card.attr("aria-label", d.label + (showBack ? ", story shown" : ", tap to reveal"));
+      }
+
+      function place(animate) {
+        card.style("pointer-events", i === active ? "auto" : "none");
+        card.interrupt();
+        card.transition().duration(animate ? 400 : 0).ease(d3.easeCubicOut)
+          .attr("transform", `translate(${originX},${originY})`)
+          .attr("opacity", i === active ? 1 : 0);
+        if (i === active) expose();
+        else { frontG.attr("opacity", 1); backG.attr("opacity", 0); }
+      }
+
+      return { card, place, dot: null, expose };
+    }
+
+    const built = cases.map(buildCard);
+    // initial layout without animation, first card centred
+    cases.forEach((d, i) => built[i].place(false));
+
+    function centre(i) {
+      if (i < 0 || i >= cases.length) return;
+      active = i;
+      built.forEach(b => b.place(true));
+      refreshDots();
+    }
+
+    // carousel arrows
+    function arrow(dir, x) {
+      const a = g.append("g").attr("transform", `translate(${x},${originY + cardH / 2})`)
+        .attr("cursor", "pointer").style("cursor", "pointer");
+      a.append("circle").attr("r", 16).attr("fill", "rgba(255,255,255,0.08)").attr("stroke", "rgba(255,255,255,0.2)");
+      a.append("text").attr("x", 0).attr("y", 5).attr("text-anchor", "middle")
+        .attr("fill", C.ink).style("font-size", 18).style("font-weight", 700).text(dir);
+      a.on("click", () => centre(dir === "‹" ? active - 1 : active + 1));
+    }
+    arrow("‹", 26);
+    arrow("›", innerW - 26);
+
+    // pager dots
+    const dots = g.append("g").attr("transform", `translate(${originX},${originY + cardH + 30})`);
+    cases.forEach((d, i) => {
+      const dot = dots.append("circle").attr("cx", (i - (cases.length - 1) / 2) * 24)
+        .attr("r", 6).attr("fill", i === 0 ? C.gold : "rgba(255,255,255,0.2)")
+        .attr("cursor", "pointer").style("cursor", "pointer");
+      dot.on("click", () => centre(i));
+      built[i].dot = dot;
     });
+
+    function refreshDots() {
+      built.forEach((b, i) => b.dot && b.dot.transition().duration(200)
+        .attr("fill", i === active ? C.gold : "rgba(255,255,255,0.2)"));
+    }
+
+    source(g, innerH, "Bender et al. 2021, §6.2 (McGuffie & Newhouse; The Guardian 2017)");
+
+    return {
+      step() {
+        // This chart is built once and shared by the two harms chapters
+        // (14 ⇄ 15 → same render), so step() must never reset the pager or a
+        // flipped card. place(false) re-lays the carousel around the current
+        // active card without touching the user's flip state.
+        built.forEach(b => b.place(false));
+        refreshDots();
+      },
+    };
   }
 
   /* ---------- Chart 4: Who is in the data? (paper §4) ---------- */
