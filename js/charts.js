@@ -306,25 +306,30 @@ const Charts = (() => {
     const rects = rowG.append("rect").attr("width", innerW).attr("height", ch).attr("rx", 10)
       .attr("fill", "rgba(255,255,255,0.06)").attr("stroke", "rgba(255,255,255,0.18)");
     const titles = rowG.append("text").attr("class", "c-head").attr("x", 18).attr("y", ch / 2 - 4).text(d => d.t);
-    rowG.append("text").attr("class", "c-label").attr("x", 18).attr("y", ch / 2 + 18).text(d => d.s);
+    const subs = rowG.append("text").attr("class", "c-label").attr("x", 18).attr("y", ch / 2 + 18).text(d => d.s);
     const badge = rowG.append("text").attr("class", "c-val").attr("x", innerW - 16).attr("y", ch / 2 + 6)
-      .attr("text-anchor", "end").attr("opacity", 0);
+      .attr("text-anchor", "end").attr("opacity", 0)
+      .style("fill", C.grey);   // style(): CSS .c-val would override attr("fill")
 
     const bt = top + 4 * (ch + gap) + 6;
     const btn = g.append("g").attr("transform", `translate(0,${bt})`).style("cursor", "pointer");
     const btnR = btn.append("rect").attr("width", 190).attr("height", 38).attr("rx", 19).attr("fill", "rgba(255,255,255,0.1)").attr("stroke", C.gold);
-    const btnT = btn.append("text").attr("class", "c-val").attr("x", 95).attr("y", 24).attr("text-anchor", "middle").attr("fill", C.gold);
-    const verdict = g.append("text").attr("class", "c-label").attr("x", 210).attr("y", bt + 24).attr("fill", C.red);
+    const btnT = btn.append("text").attr("class", "c-val").attr("x", 95).attr("y", 24).attr("text-anchor", "middle").style("fill", C.gold);
+    const verdict = g.append("text").attr("class", "c-label").attr("x", 210).attr("y", bt + 24).style("fill", C.red);
 
     function apply(animate) {
       const tr = s => animate ? s.transition().duration(600) : s;
-      tr(rowG).attr("opacity", d => on && !d.keep ? 0.3 : 1);
+      // dim only the page CONTENT (the "silenced" effect) — badges stay at
+      // full contrast so "removed (intended)" / "removed — voices lost"
+      // remain readable at a glance
       tr(rects).attr("stroke", d => on && !d.keep ? (d.intended ? C.grey : C.red) : "rgba(255,255,255,0.18)")
         .attr("stroke-width", d => on && d.intended === false ? 3 : 1);
+      tr(titles).attr("opacity", d => on && !d.keep ? 0.55 : 1)
+        .style("text-decoration", d => on && !d.keep ? "line-through" : "none");
+      tr(subs).attr("opacity", d => on && !d.keep ? 0.5 : 1);
       badge.attr("opacity", on ? 1 : 0)
-        .attr("fill", d => d.keep ? C.teal : d.intended ? C.grey : C.red)
+        .style("fill", d => d.keep ? C.teal : d.intended ? C.grey : C.red)
         .text(d => d.keep ? "kept ✓" : d.intended ? "removed (intended)" : "removed — voices lost");
-      titles.style("text-decoration", d => on && !d.keep ? "line-through" : "none");
       btnT.text(on ? "Filter: ON  (click to undo)" : "Turn the filter ON");
       btnR.attr("fill", on ? "rgba(255,209,102,0.2)" : "rgba(255,255,255,0.1)");
       verdict.text(on ? "A community's own voice is erased." : "");
