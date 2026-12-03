@@ -248,125 +248,40 @@ const Charts = (() => {
     });
   }
 
-  /* ---------- Chart 4: Who is in the data? (paper §4) ----------
-     A stack of cylinders that whittles "humanity" down to the voices the
-     training sources actually contain. Each next cylinder is narrower and
-     shorter (face area ∝ percent) and grows up out of the top face of the
-     one below, shifted a little to the right. Figures are paper §4 numbers
-     or their exact complements (see BIAS_FACTS comments in data.js). */
+  /* ---------- Chart 4: Who is in the data? (paper §4) ---------- */
   function whoChart(sel) {
-    const { svg, g, innerW, innerH } = svgRoot(sel);
-    header(g, "The internet is not the world", "Each cylinder is a share of voice in the training sources — watch it whittle away");
-
-    const compact = innerW < 560;
-    const STEPS = [
-      { pct: 100, label: "all of humanity", color: C.gold },
-      { pct: BIAS_FACTS.redditWomen, label: "US Reddit users who are women", color: C.blue },
-      { pct: BIAS_FACTS.wikiFemaleRange[1], label: "Wikipedia editors who are women or girls", color: C.teal },
-      { pct: BIAS_FACTS.languagesServed, label: "languages any language tech serves (<10%)", color: C.red },
+    const { g, innerW, innerH } = svgRoot(sel);
+    header(g, "Whose voices make up “the internet”?", "Share of each group, in %");
+    const x = d3.scaleLinear().domain([0, 100]).range([0, innerW]);
+    const data = [
+      { label: "US Reddit users who are men", v: 67, lo: 67, color: C.blue, note: "GPT-2 training data is scraped from Reddit links" },
+      { label: "US Reddit users aged 18–29", v: 64, lo: 64, color: C.teal, note: "" },
+      { label: "Wikipedia editors who are women or girls", v: 15, lo: 8.8, color: C.orange, note: "8.8–15%, depending on the survey" },
+      { label: "Languages (of 1B+ speakers) with little or no tech support", v: 90, lo: 90, color: C.red, note: "“over 90%”" },
     ];
-
-    /* --- geometry: cylinders stacked bottom-up on a shared baseline --- */
-    const CAPK = 0.18;                       // cap half-height ∝ width
-    const RATIO = 0.66;                      // body height ∝ width
-    const sq = p => Math.sqrt(p / 100);      // √pct for width & height → area ∝ pct
-    const GY = innerH;                       // baseline the stack rises from
-    const heightsSum = d3.sum(STEPS, d => sq(d.pct));
-    const topCapK = CAPK * (1 + sq(STEPS[STEPS.length - 1].pct));
-    const textBlock = compact ? 112 : 0;     // compact: readout lives above the stack
-    let WMAX = Math.max(40, (innerH - textBlock - 8) / (RATIO * heightsSum + topCapK));
-    WMAX = Math.min(WMAX, compact ? innerW * 0.5 : innerW * 0.36);
-    const HMAX = RATIO * WMAX;
-
-    const CYLS = STEPS.map(d => ({ d, w: WMAX * sq(d.pct), h: HMAX * sq(d.pct) }));
-    CYLS.forEach((c, i) => {
-      c.rw = Math.max(6, c.w * CAPK);
-      if (i === 0) c.left = compact ? innerW * 0.06 : 8;
-      else c.left = CYLS[i - 1].left + (CYLS[i - 1].w - c.w) * 0.65;  // rightward stagger
-      c.cx = c.left + c.w / 2;
-      c.yB = i === 0 ? GY - c.rw : CYLS[i - 1].yT;   // each bottom cap sits on the previous top face
-      c.yT = c.yB - c.h;
-      c.pivot = c.yB + c.rw;                         // grow animation pivot = visual base
+    const rh = innerH / data.length;
+    const bars = [];
+    data.forEach((d, i) => {
+      const y0 = i * rh + 10;
+      g.append("text").attr("class", "c-label").attr("fill", C.ink).attr("x", 0).attr("y", y0).text(d.label);
+      g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", innerW).attr("height", 34).attr("rx", 6).attr("fill", "rgba(255,255,255,0.05)");
+      const lo = g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color);
+      const hi = g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color).attr("opacity", 0.45);
+      const val = g.append("text").attr("class", "c-val").attr("y", y0 + 33).attr("x", 10).attr("opacity", 0)
+        .text(d.lo === d.v ? d.v + "%" : d.lo + "–" + d.v + "%");
+      if (d.note) g.append("text").attr("class", "c-src").attr("x", 0).attr("y", y0 + 62).text(d.note);
+      bars.push({ lo, hi, val, d });
     });
-    const stackRight = d3.max(CYLS, c => c.left + c.w);
-
-    /* --- volume shading: darker on the right --- */
-    const defs = svg.append("defs");
-    const shade = defs.append("linearGradient").attr("id", "whoShade")
-      .attr("x1", 0).attr("y1", 0).attr("x2", 1).attr("y2", 0);
-    shade.append("stop").attr("offset", "0%").attr("stop-color", "rgba(0,0,0,0)");
-    shade.append("stop").attr("offset", "100%").attr("stop-color", "rgba(0,0,0,0.42)");
-
-    g.append("line").attr("x1", -4).attr("y1", GY).attr("x2", stackRight + 12).attr("y2", GY)
-      .attr("stroke", "rgba(255,255,255,0.22)").attr("stroke-width", 2);
-
-    /* grow/shrink = vertical scale about the cylinder's own base, so a new
-       one visibly rises out of the top of the cylinder below it */
-    function cylTransform(c, s) {
-      return `translate(0,${c.pivot}) scale(1,${s}) translate(0,${-c.pivot})`;
-    }
-
-    const GRPS = CYLS.map(c => {
-      const grp = g.append("g");
-      grp.append("ellipse").attr("cx", c.cx).attr("cy", c.yB)
-        .attr("rx", c.w / 2).attr("ry", c.rw).attr("fill", c.d.color);
-      grp.append("rect").attr("x", c.cx - c.w / 2).attr("y", c.yT)
-        .attr("width", c.w).attr("height", c.h).attr("fill", c.d.color);
-      grp.append("rect").attr("x", c.cx - c.w / 2 + c.w * 0.58).attr("y", c.yT)
-        .attr("width", c.w * 0.42).attr("height", c.h).attr("fill", "url(#whoShade)");
-      grp.append("ellipse").attr("cx", c.cx).attr("cy", c.yT)
-        .attr("rx", c.w / 2).attr("ry", c.rw)
-        .attr("fill", d3.hsl(c.d.color).brighter(0.5))
-        .attr("stroke", "rgba(0,0,0,0.25)").attr("stroke-width", 1);
-      grp.attr("transform", cylTransform(c, 0));       // start collapsed
-      return { c, grp };
-    });
-
-    /* --- readout: big % + current step label --- */
-    const rx = stackRight + (innerW - stackRight) / 2;
-    const pct = g.append("text").attr("class", "c-huge")
-      .attr("x", compact ? 0 : rx)
-      .attr("y", compact ? 46 : 64)
-      .attr("text-anchor", compact ? "start" : "middle")
-      .attr("fill", C.gold).style("font-size", (compact ? 40 : 64) + "px").text("0%");
-    const label = g.append("text").attr("class", "c-head")
-      .attr("x", compact ? 0 : rx)
-      .attr("y", compact ? 72 : 98)
-      .attr("text-anchor", compact ? "start" : "middle")
-      .style("font-size", compact ? "13px" : null);
-    const maxChars = compact ? Math.floor(innerW / 6.5) : Math.floor((innerW - stackRight - 24) / 8);
-    function setLabel(txt) {                           // wrap() for any long label
-      label.text(txt);
-      if (txt.length > maxChars) wrap(label, label.attr("x"), +label.attr("y"), maxChars, 20);
-    }
-
-    const replay = g.append("text").attr("class", "c-label").attr("x", innerW)
-      .attr("y", GY + 26).attr("text-anchor", "end").attr("fill", C.gold)
-      .style("cursor", "pointer").text("↺ replay")
-      .on("click", play);
-
-    /* --- cascade: one cylinder per 750 ms, readout rides the same timeline --- */
-    const D = 750;
-    function play() {
-      const N = GRPS.length;
-      GRPS.forEach((o, j) => {
-        o.grp.interrupt().attr("transform", cylTransform(o.c, 0))
-          .transition().delay(j * D).duration(D).ease(d3.easeCubicInOut)
-          .attrTween("transform", () => t => cylTransform(o.c, t));
-      });
-      pct.interrupt().transition().duration(N * D).ease(d3.easeLinear)
-        .tween("stair", () => t => {
-          const pos = Math.min(N, t * N);
-          const j = Math.min(N - 1, Math.floor(pos));
-          const from = j === 0 ? 0 : STEPS[j - 1].pct;
-          const v = Math.round(from + (STEPS[j].pct - from) * d3.easeCubicInOut(pos - j));
-          pct.text(v + "%").attr("fill", STEPS[j].color);
-          setLabel(STEPS[j].label);
-        });
-    }
-
     source(g, innerH, "Bender et al. 2021, §4 (Pew Internet Research 2016; Wikipedia surveys)");
-    return { step() { play(); } };
+    return {
+      step() {
+        bars.forEach((o, i) => {
+          o.hi.transition().delay(i * 250).duration(900).attr("width", x(o.d.v));
+          o.lo.transition().delay(i * 250).duration(900).attr("width", x(o.d.lo));
+          o.val.transition().delay(i * 250 + 700).attr("opacity", 1);
+        });
+      },
+    };
   }
 
   /* ---------- Chart 5: The bad-word filter (paper §4.1) ---------- */

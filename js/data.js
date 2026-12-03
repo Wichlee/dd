@@ -35,10 +35,6 @@ const BIAS_FACTS = {
   wikiFemaleRange: [8.8, 15], // % women/girls Wikipedia editors
   languagesNoSupport: 90,   // % of world's low-resource languages w/o tech support
   badWordCount: 400,        // ~400 "bad words" in C4 filter
-  /* Derived complements for the whoChart cylinder stack (@Maria).
-     Plain arithmetic on the paper figures above — NOT new measurements. */
-  redditWomen: 33,          // 100 − redditMale → women's share of US Reddit users
-  languagesServed: 10,      // 100 − languagesNoSupport → share of languages any tech serves
 };
 
 /* ------------------------------------------------------------------
