@@ -374,7 +374,7 @@ const Charts = (() => {
     apply(false);
     g.append("text").attr("class", "c-src").attr("x", 0).attr("y", innerH + 20).text("Example pages are illustrative.");
     source(g, innerH, "Bender et al. 2021, §4.1 (C4 corpus)");
-    return { step() { setTimeout(() => { if (!on) { on = true; apply(true); } }, 900); } };
+    return { step() { /* no autoplay — the filter only turns on via the button */ } };
   }
 
   function parrotChart(sel) {
