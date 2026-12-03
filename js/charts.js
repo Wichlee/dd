@@ -248,29 +248,65 @@ const Charts = (() => {
     });
   }
 
-  /* ---------- Chart 4: Who is in the data? (paper §4) ---------- */
+  /* ---------- Chart 4: Who is in the data? (paper §4) ----------
+     Bars grouped by the overarching factor they describe:
+     gender, age, language. Group bands + headings separate them. */
   function whoChart(sel) {
     const { g, innerW, innerH } = svgRoot(sel);
-    header(g, "Whose voices make up “the internet”?", "Share of each group, in %");
+    header(g, "Whose voices make up “the internet”?", "Share of each group, in % — grouped by factor");
     const x = d3.scaleLinear().domain([0, 100]).range([0, innerW]);
-    const data = [
-      { label: "US Reddit users who are men", v: 67, lo: 67, color: C.blue, note: "GPT-2 training data is scraped from Reddit links" },
-      { label: "US Reddit users aged 18–29", v: 64, lo: 64, color: C.teal, note: "" },
-      { label: "Wikipedia editors who are women or girls", v: 15, lo: 8.8, color: C.orange, note: "8.8–15%, depending on the survey" },
-      { label: "Languages (of 1B+ speakers) with little or no tech support", v: 90, lo: 90, color: C.red, note: "“over 90%”" },
+    const groups = [
+      { name: "Gender", rows: [
+        { label: "US Reddit users who are men", v: 67, lo: 67, color: C.blue, note: "GPT-2 training data is scraped from Reddit links" },
+        { label: "Wikipedia editors who are women or girls", v: 15, lo: 8.8, color: C.orange, note: "8.8–15%, depending on the survey" },
+      ] },
+      { name: "Age", rows: [
+        { label: "US Reddit users aged 18–29", v: 64, lo: 64, color: C.teal, note: "" },
+      ] },
+      { name: "Language", rows: [
+        { label: "Languages (of 1B+ speakers) with little or no tech support", v: 90, lo: 90, color: C.red, note: "“over 90%”" },
+      ] },
     ];
-    const rh = innerH / data.length;
+
+    /* spacing: stretch proportionally if the canvas has spare room;
+       compact: tighter metrics so the stack still fits a short phone
+       viewport, and long labels wrap to 2 lines (extra 18px per row) */
+    const compact = innerW < 560;
+    const maxChars = Math.floor(innerW / 6.5);
+    const extraLines = d => compact && d.label.length > maxChars ? 18 : 0;
+    const HEADER_H = compact ? 22 : 26, ROW_H = compact ? 66 : 78, GROUP_GAP = compact ? 20 : 30;
+    const units = HEADER_H * groups.length
+      + d3.sum(groups, gr => d3.sum(gr.rows, d => ROW_H + extraLines(d)))
+      + GROUP_GAP * (groups.length - 1);
+    const k = Math.min(1.8, Math.max(1, innerH / units));
+    const HH = HEADER_H * k, RH = ROW_H * k, GG = GROUP_GAP * k;
+
     const bars = [];
-    data.forEach((d, i) => {
-      const y0 = i * rh + 10;
-      g.append("text").attr("class", "c-label").attr("fill", C.ink).attr("x", 0).attr("y", y0).text(d.label);
-      g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", innerW).attr("height", 34).attr("rx", 6).attr("fill", "rgba(255,255,255,0.05)");
-      const lo = g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color);
-      const hi = g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color).attr("opacity", 0.45);
-      const val = g.append("text").attr("class", "c-val").attr("y", y0 + 33).attr("x", 10).attr("opacity", 0)
-        .text(d.lo === d.v ? d.v + "%" : d.lo + "–" + d.v + "%");
-      if (d.note) g.append("text").attr("class", "c-src").attr("x", 0).attr("y", y0 + 62).text(d.note);
-      bars.push({ lo, hi, val, d });
+    let y = 0;
+    groups.forEach(gr => {
+      const band = g.append("g");
+      band.append("rect").attr("x", 0).attr("y", y).attr("width", innerW)
+        .attr("height", HH + d3.sum(gr.rows, d => RH + extraLines(d)) - 8).attr("rx", 10)
+        .attr("fill", "rgba(255,255,255,0.035)");
+      band.append("text").attr("class", "c-label").attr("x", 14).attr("y", y + HH - 12)
+        .text(gr.name.toUpperCase()).style("letter-spacing", "2px").style("font-weight", "700");
+      y += HH;
+      gr.rows.forEach(d => {
+        const ex = extraLines(d);
+        const y0 = y + 6;
+        const labelSel = g.append("text").attr("class", "c-label").style("fill", C.ink).attr("x", 0).attr("y", y0).text(d.label);
+        if (ex) wrap(labelSel, 0, y0, maxChars, 18);
+        g.append("rect").attr("x", 0).attr("y", y0 + 10 + ex).attr("width", innerW).attr("height", 34).attr("rx", 6).attr("fill", "rgba(255,255,255,0.05)");
+        const lo = g.append("rect").attr("x", 0).attr("y", y0 + 10 + ex).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color);
+        const hi = g.append("rect").attr("x", 0).attr("y", y0 + 10 + ex).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color).attr("opacity", 0.45);
+        const val = g.append("text").attr("class", "c-val").attr("y", y0 + 33 + ex).attr("x", 10).attr("opacity", 0)
+          .style("fill", C.ink)   // style(): CSS .c-val would otherwise force near-black
+          .text(d.lo === d.v ? d.v + "%" : d.lo + "–" + d.v + "%");
+        if (d.note) g.append("text").attr("class", "c-src").attr("x", 0).attr("y", y0 + 62 + ex).text(d.note);
+        bars.push({ lo, hi, val, d });
+        y += RH + ex;
+      });
+      y += GG;
     });
     source(g, innerH, "Bender et al. 2021, §4 (Pew Internet Research 2016; Wikipedia surveys)");
     return {
