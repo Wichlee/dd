@@ -248,29 +248,65 @@ const Charts = (() => {
     });
   }
 
-  /* ---------- Chart 4: Who is in the data? (paper §4) ---------- */
+  /* ---------- Chart 4: Who is in the data? (paper §4) ----------
+     Bars grouped by the overarching factor they describe:
+     gender, age, language. Group bands + headings separate them. */
   function whoChart(sel) {
     const { g, innerW, innerH } = svgRoot(sel);
-    header(g, "Whose voices make up “the internet”?", "Share of each group, in %");
+    header(g, "Whose voices make up “the internet”?", "Share of each group, in % — grouped by factor");
     const x = d3.scaleLinear().domain([0, 100]).range([0, innerW]);
-    const data = [
-      { label: "US Reddit users who are men", v: 67, lo: 67, color: C.blue, note: "GPT-2 training data is scraped from Reddit links" },
-      { label: "US Reddit users aged 18–29", v: 64, lo: 64, color: C.teal, note: "" },
-      { label: "Wikipedia editors who are women or girls", v: 15, lo: 8.8, color: C.orange, note: "8.8–15%, depending on the survey" },
-      { label: "Languages (of 1B+ speakers) with little or no tech support", v: 90, lo: 90, color: C.red, note: "“over 90%”" },
+    const groups = [
+      { name: "Gender", rows: [
+        { label: "US Reddit users who are men", v: 67, lo: 67, color: C.blue, note: "GPT-2 training data is scraped from Reddit links" },
+        { label: "Wikipedia editors who are women or girls", v: 15, lo: 8.8, color: C.orange, note: "8.8–15%, depending on the survey" },
+      ] },
+      { name: "Age", rows: [
+        { label: "US Reddit users aged 18–29", v: 64, lo: 64, color: C.teal, note: "" },
+      ] },
+      { name: "Language", rows: [
+        { label: "Languages (of 1B+ speakers) with little or no tech support", v: 90, lo: 90, color: C.red, note: "“over 90%”" },
+      ] },
     ];
-    const rh = innerH / data.length;
+
+    /* spacing: stretch proportionally if the canvas has spare room;
+       compact: tighter metrics so the stack still fits a short phone
+       viewport, and long labels wrap to 2 lines (extra 18px per row) */
+    const compact = innerW < 560;
+    const maxChars = Math.floor(innerW / 6.5);
+    const extraLines = d => compact && d.label.length > maxChars ? 18 : 0;
+    const HEADER_H = compact ? 22 : 26, ROW_H = compact ? 66 : 78, GROUP_GAP = compact ? 20 : 30;
+    const units = HEADER_H * groups.length
+      + d3.sum(groups, gr => d3.sum(gr.rows, d => ROW_H + extraLines(d)))
+      + GROUP_GAP * (groups.length - 1);
+    const k = Math.min(1.8, Math.max(1, innerH / units));
+    const HH = HEADER_H * k, RH = ROW_H * k, GG = GROUP_GAP * k;
+
     const bars = [];
-    data.forEach((d, i) => {
-      const y0 = i * rh + 10;
-      g.append("text").attr("class", "c-label").attr("fill", C.ink).attr("x", 0).attr("y", y0).text(d.label);
-      g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", innerW).attr("height", 34).attr("rx", 6).attr("fill", "rgba(255,255,255,0.05)");
-      const lo = g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color);
-      const hi = g.append("rect").attr("x", 0).attr("y", y0 + 10).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color).attr("opacity", 0.45);
-      const val = g.append("text").attr("class", "c-val").attr("y", y0 + 33).attr("x", 10).attr("opacity", 0)
-        .text(d.lo === d.v ? d.v + "%" : d.lo + "–" + d.v + "%");
-      if (d.note) g.append("text").attr("class", "c-src").attr("x", 0).attr("y", y0 + 62).text(d.note);
-      bars.push({ lo, hi, val, d });
+    let y = 0;
+    groups.forEach(gr => {
+      const band = g.append("g");
+      band.append("rect").attr("x", 0).attr("y", y).attr("width", innerW)
+        .attr("height", HH + d3.sum(gr.rows, d => RH + extraLines(d)) - 8).attr("rx", 10)
+        .attr("fill", "rgba(255,255,255,0.035)");
+      band.append("text").attr("class", "c-label").attr("x", 14).attr("y", y + HH - 12)
+        .text(gr.name.toUpperCase()).style("letter-spacing", "2px").style("font-weight", "700");
+      y += HH;
+      gr.rows.forEach(d => {
+        const ex = extraLines(d);
+        const y0 = y + 6;
+        const labelSel = g.append("text").attr("class", "c-label").style("fill", C.ink).attr("x", 0).attr("y", y0).text(d.label);
+        if (ex) wrap(labelSel, 0, y0, maxChars, 18);
+        g.append("rect").attr("x", 0).attr("y", y0 + 10 + ex).attr("width", innerW).attr("height", 34).attr("rx", 6).attr("fill", "rgba(255,255,255,0.05)");
+        const lo = g.append("rect").attr("x", 0).attr("y", y0 + 10 + ex).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color);
+        const hi = g.append("rect").attr("x", 0).attr("y", y0 + 10 + ex).attr("width", 0).attr("height", 34).attr("rx", 6).attr("fill", d.color).attr("opacity", 0.45);
+        const val = g.append("text").attr("class", "c-val").attr("y", y0 + 33 + ex).attr("x", 10).attr("opacity", 0)
+          .style("fill", C.ink)   // style(): CSS .c-val would otherwise force near-black
+          .text(d.lo === d.v ? d.v + "%" : d.lo + "–" + d.v + "%");
+        if (d.note) g.append("text").attr("class", "c-src").attr("x", 0).attr("y", y0 + 62 + ex).text(d.note);
+        bars.push({ lo, hi, val, d });
+        y += RH + ex;
+      });
+      y += GG;
     });
     source(g, innerH, "Bender et al. 2021, §4 (Pew Internet Research 2016; Wikipedia surveys)");
     return {
@@ -301,39 +337,62 @@ const Charts = (() => {
     ];
     const top = 70, gap = 14, ch = Math.min(92, (innerH - top - 60 - gap * 3) / 4);
     let on = false;
+    let pulseGen = 0;   // guards the button-pulse: bumped on every toggle-ON
     const rowG = g.selectAll("g.page").data(pages).enter().append("g").attr("class", "page")
       .attr("transform", (d, i) => `translate(0,${top + i * (ch + gap)})`);
     const rects = rowG.append("rect").attr("width", innerW).attr("height", ch).attr("rx", 10)
       .attr("fill", "rgba(255,255,255,0.06)").attr("stroke", "rgba(255,255,255,0.18)");
     const titles = rowG.append("text").attr("class", "c-head").attr("x", 18).attr("y", ch / 2 - 4).text(d => d.t);
-    rowG.append("text").attr("class", "c-label").attr("x", 18).attr("y", ch / 2 + 18).text(d => d.s);
+    const subs = rowG.append("text").attr("class", "c-label").attr("x", 18).attr("y", ch / 2 + 18).text(d => d.s);
     const badge = rowG.append("text").attr("class", "c-val").attr("x", innerW - 16).attr("y", ch / 2 + 6)
-      .attr("text-anchor", "end").attr("opacity", 0);
+      .attr("text-anchor", "end").attr("opacity", 0)
+      .style("fill", C.grey);   // style(): CSS .c-val would override attr("fill")
 
     const bt = top + 4 * (ch + gap) + 6;
     const btn = g.append("g").attr("transform", `translate(0,${bt})`).style("cursor", "pointer");
     const btnR = btn.append("rect").attr("width", 190).attr("height", 38).attr("rx", 19).attr("fill", "rgba(255,255,255,0.1)").attr("stroke", C.gold);
-    const btnT = btn.append("text").attr("class", "c-val").attr("x", 95).attr("y", 24).attr("text-anchor", "middle").attr("fill", C.gold);
-    const verdict = g.append("text").attr("class", "c-label").attr("x", 210).attr("y", bt + 24).attr("fill", C.red);
+    const btnT = btn.append("text").attr("class", "c-val").attr("x", 95).attr("y", 24).attr("text-anchor", "middle").style("fill", C.gold);
+    const verdict = g.append("text").attr("class", "c-label").attr("x", 210).attr("y", bt + 24).style("fill", C.red);
 
     function apply(animate) {
       const tr = s => animate ? s.transition().duration(600) : s;
-      tr(rowG).attr("opacity", d => on && !d.keep ? 0.3 : 1);
+      // dim only the page CONTENT (the "silenced" effect) — badges stay at
+      // full contrast so "removed (intended)" / "removed — voices lost"
+      // remain readable at a glance
       tr(rects).attr("stroke", d => on && !d.keep ? (d.intended ? C.grey : C.red) : "rgba(255,255,255,0.18)")
         .attr("stroke-width", d => on && d.intended === false ? 3 : 1);
+      tr(titles).attr("opacity", d => on && !d.keep ? 0.55 : 1)
+        .style("text-decoration", d => on && !d.keep ? "line-through" : "none");
+      tr(subs).attr("opacity", d => on && !d.keep ? 0.5 : 1);
       badge.attr("opacity", on ? 1 : 0)
-        .attr("fill", d => d.keep ? C.teal : d.intended ? C.grey : C.red)
+        .style("fill", d => d.keep ? C.teal : d.intended ? C.grey : C.red)
         .text(d => d.keep ? "kept ✓" : d.intended ? "removed (intended)" : "removed — voices lost");
-      titles.style("text-decoration", d => on && !d.keep ? "line-through" : "none");
       btnT.text(on ? "Filter: ON  (click to undo)" : "Turn the filter ON");
       btnR.attr("fill", on ? "rgba(255,209,102,0.2)" : "rgba(255,255,255,0.1)");
+      if (on) { pulseGen++; btnR.interrupt("pulse").attr("stroke-opacity", 1); }   // stop the nudge
+      else pulse();                                               // resume it
       verdict.text(on ? "A community's own voice is erased." : "");
     }
     btn.on("click", () => { on = !on; apply(true); });
     apply(false);
+
+    /* gentle nudge: the button's outline "breathes" until the filter is
+       turned on. A generation counter guarantees stray queued transitions
+       can never restart the pulse after the filter is switched on. */
+    function pulse() {
+      const gen = ++pulseGen;
+      (function breathe() {
+        if (on || gen !== pulseGen) return;
+        btnR.transition("pulse").duration(900).ease(d3.easeSinInOut)
+          .attr("stroke-opacity", 0.35)
+          .transition("pulse").duration(900).ease(d3.easeSinInOut)
+          .attr("stroke-opacity", 1)
+          .on("end", breathe);
+      })();
+    }
     g.append("text").attr("class", "c-src").attr("x", 0).attr("y", innerH + 20).text("Example pages are illustrative.");
     source(g, innerH, "Bender et al. 2021, §4.1 (C4 corpus)");
-    return { step() { setTimeout(() => { if (!on) { on = true; apply(true); } }, 900); } };
+    return { step() { /* no autoplay — the filter only turns on via the button */ } };
   }
 
   function parrotChart(sel) {
